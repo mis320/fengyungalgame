@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>御剑飞升：剑刃风暴·极</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #080808; font-family: 'Microsoft YaHei', sans-serif; user-select: none; }
+        
+        #ui-layer { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 100; }
+        
+        #top-bar { 
+            padding: 15px 25px; color: #fff; text-shadow: 2px 2px 0 #000; 
+            font-size: 16px; display: flex; justify-content: space-between; align-items: flex-start;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.95), transparent);
+            height: 100px;
+        }
+        
+        #exp-container { position: absolute; bottom: 20px; left: 10%; width: 80%; height: 6px; background: #222; border: 1px solid #444; border-radius: 4px; }
+        #exp-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #00ffff, #fff); transition: width 0.2s; box-shadow: 0 0 10px cyan; border-radius: 4px; }
+        #exp-text { position: absolute; top: -25px; left: 50%; transform: translateX(-50%); color: #aaa; font-size: 12px; }
+
+        /* 技能图标 */
+        #skill-icon {
+            position: fixed; bottom: 50px; right: 50px; width: 60px; height: 60px;
+            background: #222; border: 2px solid #00ffff; border-radius: 50%;
+            display: flex; justify-content: center; align-items: center;
+            color: #00ffff; font-weight: bold; font-size: 24px;
+            box-shadow: 0 0 15px rgba(0,255,255,0.3); z-index: 110;
+        }
+        #skill-cd-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.7); border-radius: 50%; display: none;
+            justify-content: center; align-items: center; color: #fff; font-size: 20px;
+        }
+        .skill-ready { animation: pulse 2s infinite; cursor: pointer; }
+        @keyframes pulse { 0% { box-shadow: 0 0 10px #00ffff; } 50% { box-shadow: 0 0 25px #00ffff; } 100% { box-shadow: 0 0 10px #00ffff; } }
+
+        /* 菜单通用 */
+        #menu-layer {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9); z-index: 200; display: none;
+            flex-direction: column; justify-content: center; align-items: center; pointer-events: auto;
+        }
+        #menu-title { font-size: 40px; margin-bottom: 40px; font-weight: bold; font-family: 'Kaiti', serif; }
+        .card-container { display: flex; gap: 30px; justify-content: center; flex-wrap: wrap; max-width: 1000px; }
+        .card {
+            background: rgba(25, 25, 35, 0.95); border: 2px solid #555; width: 220px; padding: 25px;
+            color: #eee; cursor: pointer; border-radius: 15px; text-align: center;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.8); transition: 0.3s; position: relative;
+        }
+        .card:hover { transform: translateY(-10px); border-color: #fff; }
+        .card h3 { margin: 0 0 10px 0; font-size: 20px; color: #00ffff;}
+        .card p { font-size: 13px; color: #999; margin: 0; line-height: 1.5; }
+        
+        .card.common { border-color: #aaa; }
+        .card.rare { border-color: #00ffff; background: linear-gradient(135deg, #002222, #000); }
+        .card.epic { border-color: #ffd700; background: linear-gradient(135deg, #221100, #000); }
+
+        #boss-warning {
+            position: fixed; top: 30%; left: 50%; transform: translate(-50%, -50%);
+            color: #ff0000; font-size: 80px; font-weight: bold; text-shadow: 0 0 30px #ff0000;
+            display: none; z-index: 150; letter-spacing: 10px; font-family: 'Kaiti', serif;
+        }
+
+        /* 暂停遮罩 */
+        #pause-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 150;
+            background: rgba(0,0,0,0.5); display: none;
+            justify-content: center; align-items: center; color: white; pointer-events: none;
+        }
+
+        #overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 300;
+            background: #000; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; color: white; pointer-events: auto;
+        }
+        button {
+            padding: 15px 50px; font-size: 22px; background: transparent; border: 1px solid #00ffff; color: #00ffff;
+            cursor: pointer; margin-top: 40px; transition: 0.3s;
+        }
+        button:hover { background: #00ffff; color: #000; box-shadow: 0 0 20px #00ffff; }
+    </style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+<div id="boss-warning">⚠ 妖王降临 ⚠</div>
+
+<div id="skill-icon" class="skill-ready">Q<div id="skill-cd-overlay">5.0</div></div>
+
+<div id="ui-layer">
+    <div id="top-bar">
+        <div>
+            <div id="level-text" style="color: #fff; font-size: 20px;">Lv.1 练气期</div>
+            <div id="tier-text" style="font-size: 24px; font-weight:bold; color: #00ffff; margin-top: 5px; font-family: 'Kaiti'; text-shadow: 0 0 10px rgba(0,255,255,0.5);">凡铁剑</div>
+            <div id="stats-detail" style="font-size: 12px; color: #888; margin-top: 8px; line-height: 1.4;"></div>
+        </div>
+        <div style="text-align: right;">
+            <div id="time-text" style="font-size: 18px; color: #ccc;">00:00</div>
+            <div id="kill-text" style="color: #777; margin-top:5px; font-size: 14px;">击杀: 0</div>
+            <div style="color: #555; font-size: 12px; margin-top: 5px;">[空格] 暂停</div>
+        </div>
+    </div>
+    <div id="exp-container">
+        <div id="exp-text">0 / 20</div>
+        <div id="exp-bar"></div>
+    </div>
+</div>
+
+<div id="pause-overlay"><h1 style="font-size: 60px; letter-spacing: 20px; text-shadow: 0 0 20px black;">暂停</h1></div>
+
+<div id="menu-layer">
+    <h2 id="menu-title">选择</h2>
+    <div class="card-container" id="cards"></div>
+</div>
+
+<div id="overlay">
+    <h1 style="font-size: 60px; margin-bottom: 10px; color:#fff; font-family: 'Kaiti', serif;">御剑飞升</h1>
+    <h2 style="color: #666; font-size: 20px; font-weight: normal;">剑刃风暴 · 极</h2>
+    <p style="color: #444; margin-top: 20px; font-size: 14px;">WASD 移动 | 空格暂停 | Q键 剑刃风暴</p>
+    <button onclick="startGame()">踏入仙途</button>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    
+    // --- 阶位配置 (每5级) ---
+    const TIERS = [
+        { name: "凡铁剑", color: "#aaffff" }, { name: "青锋剑", color: "#00ffff" }, 
+        { name: "赤焰剑", color: "#ffaa00" }, { name: "玄铁重剑", color: "#aaaaaa" }, 
+        { name: "紫云剑", color: "#aa00ff" }, { name: "金蛇剑", color: "#ffd700" }, 
+        { name: "冰魄寒光", color: "#ccffff" }, { name: "七星龙渊", color: "#00ff00" }, 
+        { name: "干将莫邪", color: "#ff3333" }, { name: "诛仙剑阵", color: "#ff0000" }, 
+        { name: "太极天剑", color: "#ffffff" }, { name: "轩辕夏禹", color: "#ffffaa" }, 
+        { name: "盘古开天", color: "#888888" }, { name: "虚空之刃", color: "#220044" },
+        { name: "星辰陨灭", color: "#0000ff" }, { name: "混沌初开", color: "#333333" },
+        { name: "万法归一", color: "#eeeeee" }, { name: "无量量劫", color: "#ff00ff" },
+        { name: "天道无情", color: "#000000" }, { name: "道祖法身", color: "#ffffff" } 
+    ];
+
+    const ARTIFACTS = {
+        'extra_sword': { name: "万剑归宗", desc: val => `飞剑数量上限 +${val}`, base: 1, inc: 1 },
+        'giant_sword': { name: "天降巨阙", desc: val => `${val}% 概率召唤巨剑`, base: 8, inc: 3 }, 
+        'split_sword': { name: "剑影分光", desc: val => `${val}% 概率分裂幻影`, base: 8, inc: 2 }, 
+        'lightning':   { name: "九天雷引", desc: val => `${val}% 概率连锁闪电`, base: 12, inc: 4 } 
+    };
+
+    // --- 游戏变量 ---
+    let gameState = 'start';
+    let frames = 0;
+    let gameTimeSeconds = 0;
+    const camera = { x: 0, y: 0 };
+    
+    // Q技能
+    let skillActive = false;
+    let skillTimer = 0;
+    let skillCD = 0;
+    const SKILL_DURATION = 120; // 2s
+    const SKILL_COOLDOWN = 300; // 5s
+
+    const player = {
+        worldX: 0, worldY: 0, 
+        speed: 2.2,
+        hp: 100, maxHp: 100,
+        level: 1, exp: 0, nextExp: 20, 
+        kills: 0, moveAnim: 0,
+        pickupRange: 80, lifeSteal: 0, critRate: 0, critDmg: 1.5, 
+        swordSpeedMult: 1.0, dmgMult: 1.0, penetration: 0, 
+        artifacts: { 'extra_sword': 0, 'giant_sword': 0, 'split_sword': 0, 'lightning': 0 }
+    };
+    
+    let swords = []; let tempSwords = []; let enemies = []; let gems = []; let texts = []; let particles = [];
+    
+    const keys = {};
+    window.addEventListener('keydown', e => {
+        if (e.code === 'Space') togglePause();
+        else if (e.key === 'q' || e.key === 'Q') activateSkill();
+        else keys[e.key] = true;
+    });
+    window.addEventListener('keyup', e => keys[e.key] = false);
+    window.addEventListener('resize', resize);
+    function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+    resize();
+
+    function togglePause() {
+        if (gameState === 'playing') {
+            gameState = 'paused_manual'; document.getElementById('pause-overlay').style.display = 'flex';
+        } else if (gameState === 'paused_manual') {
+            gameState = 'playing'; document.getElementById('pause-overlay').style.display = 'none'; gameLoop();
+        }
+    }
+
+    function activateSkill() {
+        if (gameState !== 'playing') return;
+        if (skillActive || skillCD > 0) return;
+        skillActive = true;
+        skillTimer = SKILL_DURATION;
+        swords.forEach(s => { s.state = 4; s.hitCDs = {}; });
+    }
+
+    // --- 飞剑 ---
+    class FlyingSword {
+        constructor(id, isClone = false, startX, startY) {
+            this.id = id;
+            this.isClone = isClone;
+            this.x = isClone ? startX : 0; this.y = isClone ? startY : 0;
+            this.angle = isClone ? Math.random() * 6.28 : 0;
+            this.target = null; 
+            this.state = isClone ? 1 : 0; // 0:护体 1:追杀 2:穿透 3:归位 4:风暴
+            this.penetrateTimer = 0; this.penetrateVec = {x:0, y:0}; 
+            this.hitCounter = 0; this.life = 180;
+            this.penetrationLeft = 0; this.hitList = []; this.hitCDs = {};
+            this.trail = [];
+        }
+
+        update() {
+            if (this.isClone) { this.life--; if (this.life <= 0) return false; }
+
+            // 智能召回 (保留)
+            const distToPlayer = Math.hypot(this.x - player.worldX, this.y - player.worldY);
+            const screenRadius = Math.max(canvas.width, canvas.height) / 2 + 350; 
+            if (distToPlayer > screenRadius && this.state !== 3 && this.state !== 0 && this.state !== 4) {
+                this.state = 3; this.target = null; this.hitList = []; this.penetrateTimer = 0;
+            }
+
+            const tierIdx = Math.min(Math.floor((player.level - 1) / 5), TIERS.length - 1);
+            let baseSpeed = this.isClone ? 10 : (5.5 + player.level * 0.08);
+            const speed = baseSpeed * player.swordSpeedMult;
+            let baseDmg = 12 + player.level * 2.5;
+            const damage = baseDmg * player.dmgMult;
+            
+            if (this.target && (this.target.hp <= 0 || !enemies.includes(this.target))) {
+                this.target = null;
+                if (this.state === 1 && !this.isClone) this.state = 3; 
+            }
+            if (!this.target && this.state !== 3 && this.state !== 2 && this.state !== 4) {
+                this.target = findNearestEnemy(this.x, this.y);
+                if (this.target) this.state = 1; else if (!this.isClone) this.state = 0;
+            }
+
+            // 状态机
+            if (this.state === 4) { 
+                // === 4: 剑刃风暴 (扩大范围) ===
+                // 修改1：范围扩大到 180
+                const rotSpeed = 0.25; 
+                const radius = 180 + Math.sin(frames * 0.1) * 30; 
+                const count = swords.length;
+                const offsetAngle = (Math.PI * 2 / count) * this.id + (frames * rotSpeed);
+                const destX = player.worldX + Math.cos(offsetAngle) * radius;
+                const destY = player.worldY + Math.sin(offsetAngle) * radius;
+                
+                // 修改2：召回过程可见 (速度变慢)
+                this.x += (destX - this.x) * 0.2; 
+                this.y += (destY - this.y) * 0.2;
+                this.angle = offsetAngle + Math.PI/2; 
+
+                // 技能攻击 (沿途 + 旋转)
+                for (let e of enemies) {
+                    if (Math.hypot(e.x - this.x, e.y - this.y) < 50) {
+                        if (!this.hitCDs[e.id] || frames - this.hitCDs[e.id] > 10) {
+                            this.onHit(e, damage, tierIdx);
+                            this.hitCDs[e.id] = frames;
+                        }
+                    }
+                }
+
+            } else if (this.state === 0) { // 护体
+                const radius = 70 + Math.sin(frames * 0.04) * 10;
+                const rotSpeed = (0.02 + (player.level * 0.0005)) * player.swordSpeedMult;
+                const count = swords.length;
+                const offsetAngle = (Math.PI * 2 / count) * this.id + (frames * rotSpeed);
+                const destX = player.worldX + Math.cos(offsetAngle) * radius;
+                const destY = player.worldY + Math.sin(offsetAngle) * radius;
+                this.x += (destX - this.x) * 0.1;
+                this.y += (destY - this.y) * 0.1;
+                this.angle = offsetAngle + Math.PI/2;
+                this.hitList = [];
+
+            } else if (this.state === 1) { // 追杀
+                if (this.target) {
+                    const dx = this.target.x - this.x;
+                    const dy = this.target.y - this.y;
+                    const dist = Math.sqrt(dx*dx + dy*dy);
+                    let angleTo = Math.atan2(dy, dx);
+                    let diff = angleTo - this.angle;
+                    while (diff > Math.PI) diff -= Math.PI*2;
+                    while (diff < -Math.PI) diff += Math.PI*2;
+                    let turnRate = 0.12 * Math.sqrt(player.swordSpeedMult); 
+                    if (dist < 120) turnRate *= 2.5; 
+                    this.angle += diff * turnRate;
+                    this.x += Math.cos(this.angle) * speed;
+                    this.y += Math.sin(this.angle) * speed;
+
+                    if (dist < 40) {
+                        this.onHit(this.target, damage, tierIdx);
+                        this.state = 2; 
+                        this.penetrationLeft = player.penetration; 
+                        this.hitList = [this.target];
+                        this.penetrateTimer = Math.max(5, 15 / player.swordSpeedMult); 
+                        this.penetrateVec = { x: Math.cos(this.angle), y: Math.sin(this.angle) };
+                    }
+                } else {
+                    if(!this.isClone) this.state = 3;
+                }
+
+            } else if (this.state === 2) { // 穿透
+                this.x += this.penetrateVec.x * speed * 1.1;
+                this.y += this.penetrateVec.y * speed * 1.1;
+                this.penetrateTimer--;
+                
+                if (this.penetrationLeft > 0) {
+                    for (let e of enemies) {
+                        if (!this.hitList.includes(e) && Math.hypot(e.x - this.x, e.y - this.y) < 40) {
+                            this.onHit(e, damage, tierIdx);
+                            this.penetrationLeft--;
+                            this.hitList.push(e);
+                            this.penetrateTimer += 5; 
+                            if (this.penetrationLeft <= 0) break;
+                        }
+                    }
+                }
+                if (this.penetrateTimer <= 0) {
+                    this.hitList = [];
+                    if (this.target && this.target.hp > 0) this.state = 1; 
+                    else { this.target = null; this.state = this.isClone ? 1 : 3; }
+                }
+
+            } else if (this.state === 3) { // 归位
+                const dx = player.worldX - this.x;
+                const dy = player.worldY - this.y;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                if (dist < 80) {
+                    this.state = 0;
+                } else {
+                    const returnSpeed = speed * 1.4;
+                    this.x += (dx/dist) * returnSpeed;
+                    this.y += (dy/dist) * returnSpeed;
+                    this.angle = Math.atan2(dy, dx);
+                    
+                    // 修改3：归位途中攻击
+                    for (let e of enemies) {
+                        if (Math.hypot(e.x - this.x, e.y - this.y) < 40) {
+                            // 简单冷却防止秒杀
+                            if (!e.lastHitByReturn || frames - e.lastHitByReturn > 20) {
+                                this.onHit(e, damage, tierIdx);
+                                e.lastHitByReturn = frames;
+                            }
+                        }
+                    }
+                }
+                let newTarget = findNearestEnemy(this.x, this.y);
+                if (newTarget) { this.target = newTarget; this.state = 1; }
+            }
+
+            if (frames % 2 === 0) {
+                this.trail.push({x: this.x, y: this.y});
+                if (this.trail.length > (this.isClone ? 5 : 12)) this.trail.shift();
+            }
+            return true;
+        }
+
+        onHit(enemy, dmg, tierIdx) {
+            let finalDmg = dmg;
+            let isCrit = false;
+            if (Math.random() < player.critRate) { finalDmg *= player.critDmg; isCrit = true; }
+            enemy.hp -= finalDmg;
+            if (isCrit) spawnText(enemy.x, enemy.y - 10, "暴击 " + Math.floor(finalDmg), '#ff0000', 24);
+            else spawnText(enemy.x, enemy.y, Math.floor(finalDmg), '#fff', 16);
+            const push = enemy.isBoss ? 0.1 : 4;
+            enemy.x += Math.cos(this.angle) * push; enemy.y += Math.sin(this.angle) * push;
+            this.hitCounter++;
+            if (player.lifeSteal > 0 && player.hp < player.maxHp) {
+                if (Math.random() * 100 < player.lifeSteal) {
+                    const heal = 2; player.hp = Math.min(player.maxHp, player.hp + heal);
+                    spawnText(player.worldX, player.worldY - 30, "+"+heal, '#0f0', 16);
+                }
+            }
+            const pArt = player.artifacts;
+            if (pArt.giant_sword > 0 && this.hitCounter >= 5) {
+                this.hitCounter = 0;
+                const chance = (ARTIFACTS.giant_sword.base + (pArt.giant_sword-1)*ARTIFACTS.giant_sword.inc) / 100;
+                if (Math.random() < chance) spawnGiantSword(enemy.x, enemy.y, finalDmg * 6);
+            }
+            if (pArt.split_sword > 0 && !this.isClone) {
+                const chance = (ARTIFACTS.split_sword.base + (pArt.split_sword-1)*ARTIFACTS.split_sword.inc) / 100;
+                if (Math.random() < chance) tempSwords.push(new FlyingSword(0, true, enemy.x, enemy.y));
+            }
+            if (pArt.lightning > 0) {
+                const chance = (ARTIFACTS.lightning.base + (pArt.lightning-1)*ARTIFACTS.lightning.inc) / 100;
+                if (Math.random() < chance) spawnLightning(enemy, finalDmg * 0.7);
+            }
+        }
+
+        draw() {
+            const sx = this.x - camera.x; const sy = this.y - camera.y;
+            if (sx < -100 || sx > canvas.width+100 || sy < -100 || sy > canvas.height+100) return;
+            const tierIdx = Math.min(Math.floor((player.level - 1) / 5), TIERS.length - 1);
+            const color = this.isClone ? '#00ffcc' : TIERS[tierIdx].color;
+            if (this.trail.length > 1) {
+                ctx.beginPath();
+                ctx.moveTo(this.trail[0].x - camera.x, this.trail[0].y - camera.y);
+                for(let i=1; i<this.trail.length; i++) ctx.lineTo(this.trail[i].x - camera.x, this.trail[i].y - camera.y);
+                ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.globalAlpha = 0.3; ctx.stroke(); ctx.globalAlpha = 1.0;
+            }
+            ctx.save(); ctx.translate(sx, sy); ctx.rotate(this.angle);
+            if(this.isClone) ctx.globalAlpha = 0.6;
+            const len = this.isClone ? 30 : (45 + player.level * 0.1); 
+            ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(len, 0); ctx.lineTo(-12, 7); ctx.lineTo(-6, 0); ctx.lineTo(-12, -7); ctx.fill();
+            ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+            ctx.restore(); ctx.globalAlpha = 1.0;
+        }
+    }
+
+    // --- 特效 ---
+    function spawnGiantSword(x, y, dmg) { particles.push({ type: 'giant', x, y, life: 30, dmg, dealt: false }); }
+    function spawnLightning(target, dmg) {
+        let chain = [target]; let cur = target;
+        for(let i=0; i<3; i++) {
+            let next = findNearestEnemy(cur.x, cur.y, chain);
+            if(next && Math.hypot(next.x-cur.x, next.y-cur.y) < 250) {
+                chain.push(next); next.hp -= dmg;
+                spawnText(next.x, next.y, Math.floor(dmg), '#a0f', 18); cur = next;
+            } else break;
+        }
+        if(chain.length>1) particles.push({type:'lightning', chain, life:10});
+    }
+
+    // --- 游戏逻辑 ---
+    function updateSwordsCount() {
+        let base = 1 + Math.floor(player.level / 5);
+        let bonus = 0;
+        if (player.artifacts.extra_sword > 0) bonus = ARTIFACTS.extra_sword.base + (player.artifacts.extra_sword - 1) * ARTIFACTS.extra_sword.inc;
+        while(swords.length < base + bonus) swords.push(new FlyingSword(swords.length));
+    }
+
+    function spawnEnemy() {
+        const id = Date.now() + Math.random(); 
+        if (enemies.length >= 250) return;
+        let rate = Math.max(20, 90 - Math.floor(gameTimeSeconds / 10)); 
+        if (frames % rate === 0) {
+            const diff = 1 + (gameTimeSeconds / 45); 
+            let speed = 0.8 + Math.random() * 0.4; 
+            if (gameTimeSeconds > 300) speed += 0.3;
+            let hp = 60 * Math.pow(diff, 1.2);
+            let type = 0; 
+            if (gameTimeSeconds > 600) type = 2; else if (gameTimeSeconds > 300) type = 1;
+            const angle = Math.random() * 6.28; const dist = 700;
+            enemies.push({ id: id, x: player.worldX + Math.cos(angle)*dist, y: player.worldY + Math.sin(angle)*dist, hp, maxHp: hp, speed, type, radius: 15 + type*5, color: type===0?'#f00':(type===1?'#888':'#000'), isBoss: false });
+        }
+        if (gameTimeSeconds > 0 && gameTimeSeconds % 300 === 0 && frames % 60 === 0) spawnBoss();
+    }
+
+    function spawnBoss() {
+        const w = document.getElementById('boss-warning');
+        w.style.display = 'block'; setTimeout(()=>w.style.display='none', 4000);
+        const angle = Math.random()*6.28;
+        const baseHp = 6000;
+        const hp = baseHp * (1 + gameTimeSeconds/180); 
+        enemies.push({ id: Date.now()+Math.random(), x: player.worldX + Math.cos(angle)*900, y: player.worldY + Math.sin(angle)*900, hp: hp, maxHp: hp, speed: 1.4, type: 99, radius: 80, color: '#a00', isBoss: true });
+    }
+
+    function updateGame() {
+        if (frames % 60 === 0) {
+            gameTimeSeconds++;
+            let m = Math.floor(gameTimeSeconds/60).toString().padStart(2,'0');
+            let s = (gameTimeSeconds%60).toString().padStart(2,'0');
+            document.getElementById('time-text').innerText = `${m}:${s}`;
+        }
+
+        if (skillActive) {
+            skillTimer--;
+            if (skillTimer <= 0) {
+                skillActive = false; skillCD = SKILL_COOLDOWN;
+                swords.forEach(s => { s.state = 0; s.target = null; });
+            }
+        }
+        if (skillCD > 0) {
+            skillCD--;
+            document.getElementById('skill-icon').className = '';
+            document.getElementById('skill-cd-overlay').style.display = 'flex';
+            document.getElementById('skill-cd-overlay').innerText = (skillCD / 60).toFixed(1);
+        } else {
+            document.getElementById('skill-icon').className = 'skill-ready';
+            document.getElementById('skill-cd-overlay').style.display = 'none';
+        }
+
+        let dx = 0, dy = 0;
+        if (keys['w']) dy = -1; if (keys['s']) dy = 1;
+        if (keys['a']) dx = -1; if (keys['d']) dx = 1;
+        if (dx||dy) {
+            let len = Math.sqrt(dx*dx+dy*dy);
+            player.worldX += (dx/len)*player.speed;
+            player.worldY += (dy/len)*player.speed;
+        }
+        
+        camera.x += (player.worldX - canvas.width/2 - camera.x) * 0.1;
+        camera.y += (player.worldY - canvas.height/2 - camera.y) * 0.1;
+
+        spawnEnemy(); updateSwordsCount();
+        swords.forEach(s => s.update());
+        for(let i=tempSwords.length-1; i>=0; i--) if(!tempSwords[i].update()) tempSwords.splice(i,1);
+
+        for (let i = 0; i < enemies.length; i++) {
+            let e = enemies[i];
+            let angle = Math.atan2(player.worldY - e.y, player.worldX - e.x);
+            e.x += Math.cos(angle) * e.speed; e.y += Math.sin(angle) * e.speed;
+            for(let j=0; j<enemies.length; j++) {
+                if(i===j) continue;
+                let o = enemies[j];
+                let ex = e.x - o.x, ey = e.y - o.y;
+                if(Math.abs(ex)>60 || Math.abs(ey)>60) continue;
+                let d2 = ex*ex + ey*ey; let r = e.radius + o.radius;
+                if(d2 < r*r) { let d = Math.sqrt(d2)||1; e.x += (ex/d)*0.5; e.y += (ey/d)*0.5; }
+            }
+            if(Math.hypot(player.worldX-e.x, player.worldY-e.y) < e.radius+10) {
+                player.hp -= e.isBoss ? 8 : 0.6; if(player.hp<=0) gameOver();
+            }
+            if(e.hp<=0) {
+                if(e.isBoss) gems.push({x:e.x, y:e.y, type:'chest'});
+                else gems.push({x:e.x, y:e.y, type:'exp', val: 5 + Math.floor(gameTimeSeconds/60)});
+                enemies.splice(i,1); player.kills++; i--; updateUI();
+            }
+        }
+
+        for(let i=gems.length-1; i>=0; i--) {
+            let g = gems[i];
+            let dist = Math.hypot(player.worldX-g.x, player.worldY-g.y);
+            let range = g.type==='chest' ? 60 : player.pickupRange; 
+            if(dist < range + 200) {
+                g.x += (player.worldX-g.x)*0.1; g.y += (player.worldY-g.y)*0.1;
+                if(dist < 30) {
+                    if(g.type==='chest') openMenu('artifact');
+                    else { player.exp += g.val; checkLevelUp(); }
+                    gems.splice(i,1);
+                }
+            }
+        }
+
+        for(let i=particles.length-1; i>=0; i--) {
+            let p = particles[i]; p.life--;
+            if(p.type==='giant' && p.life===15 && !p.dealt) {
+                p.dealt = true;
+                enemies.forEach(e => {
+                    if(Math.hypot(e.x-p.x, e.y-p.y)<120) { e.hp -= p.dmg; spawnText(e.x,e.y,Math.floor(p.dmg),'#fa0', 20); }
+                });
+            }
+            if(p.life<=0) particles.splice(i,1);
+        }
+
+        for(let i=texts.length-1; i>=0; i--) {
+            texts[i].y -= 0.5; texts[i].life -= 0.02; if(texts[i].life<=0) texts.splice(i,1);
+        }
+        frames++;
+    }
+
+    function findNearestEnemy(x, y, ex=[]) {
+        let near = null, min = Infinity;
+        for(let e of enemies) {
+            if(ex.includes(e)) continue;
+            let d2 = (e.x-x)**2 + (e.y-y)**2;
+            if(d2 < 1000**2 && d2 < min) { min = d2; near = e; }
+        }
+        return near;
+    }
+    function spawnText(x, y, t, c, s=16) { if(texts.length<60) texts.push({x,y,text:t,color:c,life:1,size:s}); }
+
+    // --- 菜单 ---
+    function checkLevelUp() {
+        if(player.exp >= player.nextExp) {
+            player.exp -= player.nextExp; player.level++;
+            player.nextExp = Math.floor(25 * Math.pow(player.level, 1.4));
+            openMenu('levelup');
+        }
+        updateUI();
+    }
+
+    function openMenu(type) {
+        gameState = 'paused_menu'; const menu = document.getElementById('menu-layer');
+        const cont = document.getElementById('cards'); const title = document.getElementById('menu-title');
+        cont.innerHTML = ''; menu.style.display = 'flex';
+
+        if(type === 'artifact') {
+            title.innerText = "上古剑匣 (二选一)"; title.style.color="#ffd700";
+            let keys = Object.keys(ARTIFACTS); keys.sort(() => Math.random() - 0.5);
+            let selected = keys.slice(0, 2);
+            for(let k of selected) {
+                let art = ARTIFACTS[k]; let lv = player.artifacts[k]; let val = art.base + lv*art.inc;
+                let card = document.createElement('div'); card.className = 'card epic';
+                card.innerHTML = `<h3>${art.name}</h3><p style="color:#ffd700">${art.desc(val)}</p><p>当前等级: ${lv}</p>`;
+                card.onclick = () => { player.artifacts[k]++; closeMenu(); }; cont.appendChild(card);
+            }
+        } 
+        else if(type === 'levelup') {
+            title.innerText = `境界提升 (Lv.${player.level})`; title.style.color="#fff";
+            if(player.level % 5 === 0) {
+                let tid = Math.min(Math.floor(player.level/5), TIERS.length-1);
+                let t = TIERS[tid];
+                let c = document.createElement('div'); c.className = 'card rare'; c.style.borderColor = t.color;
+                let extraText = (player.level % 10 === 0) ? `<p style="color:#00ffff; font-size:16px; font-weight:bold;">飞剑数量 +1</p>` : "";
+                c.innerHTML = `<h3 style="color:${t.color}">【突破】${t.name}</h3>${extraText}<p>全属性大幅提升</p>`;
+                c.onclick = () => closeMenu(); cont.appendChild(c);
+            } else {
+                let pool = [
+                    {id:'atk', name:'淬炼剑意', desc:'飞剑伤害 +10%'}, {id:'spd', name:'修炼身法', desc:'移动速度 +3%'},
+                    {id:'hp',  name:'洗髓伐骨', desc:'回复满血 & 上限+20'}, {id:'vamp', name:'嗜血术', desc:`吸血概率 +2% (当前:${player.lifeSteal}%)`},
+                    {id:'mag', name:'乾坤袋', desc:`拾取范围 +30 (当前:${player.pickupRange})`},
+                    {id:'aspd', name:'御剑术', desc:`飞剑攻速 +10% (当前:${Math.floor(player.swordSpeedMult*100)}%)`},
+                    {id:'crit', name:'会心一击', desc:`暴击几率 +5% (当前:${Math.floor(player.critRate*100)}%)`},
+                    {id:'cdmg', name:'致命痛楚', desc:`暴击伤害 +20% (当前:${Math.floor(player.critDmg*100)}%)`},
+                    {id:'pene', name:'万剑穿心', desc:`飞剑穿透 +1 (当前:${player.penetration}, 上限5)`}
+                ];
+                if (player.penetration >= 5) pool = pool.filter(p => p.id !== 'pene');
+                pool.sort(()=>Math.random()-0.5);
+                for(let i=0; i<3; i++) {
+                    let opt = pool[i]; let div = document.createElement('div'); div.className = 'card common';
+                    div.innerHTML = `<h3>${opt.name}</h3><p>${opt.desc}</p>`;
+                    div.onclick = () => {
+                        if(opt.id==='atk') player.dmgMult += 0.1; if(opt.id==='spd') player.speed *= 1.03;
+                        if(opt.id==='hp') { player.maxHp+=20; player.hp=player.maxHp; }
+                        if(opt.id==='vamp') player.lifeSteal += 2; if(opt.id==='mag') player.pickupRange += 30;
+                        if(opt.id==='aspd') player.swordSpeedMult += 0.1; if(opt.id==='crit') player.critRate += 0.05;
+                        if(opt.id==='cdmg') player.critDmg += 0.2; if(opt.id==='pene') player.penetration += 1;
+                        closeMenu();
+                    };
+                    cont.appendChild(div);
+                }
+            }
+        }
+    }
+
+    function closeMenu() { document.getElementById('menu-layer').style.display = 'none'; gameState = 'playing'; updateUI(); gameLoop(); }
+    function startGame() { document.getElementById('overlay').style.display = 'none'; player.worldX=0; player.worldY=0; player.hp=100; player.maxHp=100; player.level=1; player.exp=0; player.nextExp = 20; player.kills=0; player.pickupRange=80; player.lifeSteal=0; player.critRate=0; player.critDmg=1.5; player.swordSpeedMult=1.0; player.dmgMult=1.0; player.penetration=0; skillActive=false; skillTimer=0; skillCD=0; player.artifacts={ 'extra_sword': 0, 'giant_sword': 0, 'split_sword': 0, 'lightning': 0 }; swords=[]; tempSwords=[]; enemies=[]; gems=[]; particles=[]; updateSwordsCount(); gameTimeSeconds=0; frames=0; gameState='playing'; updateUI(); gameLoop(); }
+    function updateUI() {
+        let tid = Math.min(Math.floor((player.level-1)/5), TIERS.length-1); let t = TIERS[tid];
+        document.getElementById('level-text').innerText = `Lv.${player.level} 练气期`;
+        document.getElementById('tier-text').innerText = t.name; document.getElementById('tier-text').style.color = t.color;
+        let stats = `暴击:${Math.floor(player.critRate*100)}% | 穿透:${player.penetration} | 吸血:${player.lifeSteal}%`;
+        document.getElementById('stats-detail').innerText = stats;
+        document.getElementById('kill-text').innerText = `击杀: ${player.kills}`;
+        let pct = Math.min(100, (player.exp/player.nextExp)*100);
+        document.getElementById('exp-bar').style.width = pct+"%";
+        document.getElementById('exp-text').innerText = `${Math.floor(player.exp)} / ${Math.floor(player.nextExp)}`;
+    }
+    function gameOver() { gameState='gameover'; document.getElementById('overlay').style.display = 'flex'; document.querySelector('#overlay h1').innerText = "道陨身消"; }
+    function gameLoop() {
+        if(gameState!=='playing') return; updateGame();
+        ctx.fillStyle='#080808'; ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.strokeStyle='#181818'; ctx.lineWidth=2; ctx.beginPath();
+        let ox = -camera.x%100, oy = -camera.y%100;
+        for(let x=ox; x<canvas.width; x+=100) { ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); }
+        for(let y=oy; y<canvas.height; y+=100) { ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); }
+        ctx.stroke();
+        for(let g of gems) {
+            let sx=g.x-camera.x, sy=g.y-camera.y; if(sx<-20||sx>canvas.width+20) continue;
+            if(g.type==='chest') { ctx.fillStyle='#ffd700'; ctx.fillRect(sx-12,sy-12,24,24); ctx.strokeStyle='#fff'; ctx.strokeRect(sx-12,sy-12,24,24); }
+            else { ctx.fillStyle='#0f0'; ctx.beginPath(); ctx.arc(sx,sy,4,0,6.28); ctx.fill(); }
+        }
+        for(let e of enemies) {
+            let sx=e.x-camera.x, sy=e.y-camera.y; if(sx<-100||sx>canvas.width+100) continue;
+            ctx.fillStyle = e.isBoss ? '#a00' : e.color; ctx.beginPath();
+            if(e.type===2) { for(let i=0;i<6;i++) { let th=i/6*Math.PI*2; let px=sx+Math.cos(th)*e.radius, py=sy+Math.sin(th)*e.radius; i===0?ctx.moveTo(px,py):ctx.lineTo(px,py); } }
+            else if(e.type===1) { ctx.rect(sx-e.radius, sy-e.radius, e.radius*2, e.radius*2); } else { ctx.arc(sx,sy,e.radius,0,6.28); }
+            ctx.fill(); if(e.isBoss) { ctx.strokeStyle='#fb0'; ctx.lineWidth=3; ctx.stroke(); }
+            ctx.fillStyle='#500'; ctx.fillRect(sx-15, sy-e.radius-8, 30, 4); ctx.fillStyle='#f00'; ctx.fillRect(sx-15, sy-e.radius-8, 30*(e.hp/e.maxHp), 4);
+        }
+        swords.forEach(s=>s.draw()); tempSwords.forEach(s=>s.draw());
+        for(let p of particles) {
+            let sx=p.x-camera.x, sy=p.y-camera.y; if(p.type==='giant') { ctx.fillStyle = `rgba(255,100,0,${p.life/30})`; ctx.fillRect(sx-25, sy-150+(30-p.life)*6, 50, 150); }
+            else if(p.type==='lightning') { ctx.strokeStyle='#a0f'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(p.chain[0].x-camera.x, p.chain[0].y-camera.y); for(let i=1; i<p.chain.length; i++) ctx.lineTo(p.chain[i].x-camera.x, p.chain[i].y-camera.y); ctx.stroke(); }
+        }
+        let px=player.worldX-camera.x, py=player.worldY-camera.y; ctx.save(); ctx.translate(px,py);
+        if(keys['w']||keys['a']||keys['s']||keys['d']) player.moveAnim+=0.2; let wobble = Math.sin(player.moveAnim) * 0.1; ctx.rotate(wobble);
+        ctx.fillStyle = '#e0e0e0'; ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(-12, 15); ctx.lineTo(12, 15); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#ffccaa'; ctx.beginPath(); ctx.arc(0, -14, 8, 0, 6.28); ctx.fill();
+        ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(0, -20, 4, 0, 6.28); ctx.fill(); ctx.strokeStyle = '#aaa'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(-5, -20); ctx.lineTo(5, -20); ctx.stroke();
+        ctx.fillStyle = '#333'; ctx.beginPath(); ctx.arc(0, 0, 3, 0, 6.28); ctx.fill();
+        if(player.lifeSteal>0) { ctx.strokeStyle=`rgba(0,255,0,${player.lifeSteal/50})`; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,20,0,6.28); ctx.stroke(); }
+        ctx.fillStyle='#333'; ctx.fillRect(-20,-35,40,5); ctx.fillStyle='#0f0'; ctx.fillRect(-20,-35,40*(player.hp/player.maxHp),5); ctx.restore();
+        ctx.font="bold 16px Arial"; ctx.textAlign="center"; for(let t of texts) { ctx.fillStyle=t.color; ctx.font=`bold ${t.size}px Arial`; ctx.fillText(t.text, t.x-camera.x, t.y-camera.y); }
+        requestAnimationFrame(gameLoop);
+    }
+</script>
+</body>
+</html>
